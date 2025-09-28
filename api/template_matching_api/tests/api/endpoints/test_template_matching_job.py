@@ -12,7 +12,11 @@ from template_matching_api.api_models.template_matching_job import (
     TemplateMatchingJobIn,
 )
 from .test_document_template import with_document_templates
-from template_matching_api.db_model import DocumentTemplate, TemplateMatchingJob
+from template_matching_api.db_model import (
+    DocumentTemplate,
+    TemplateMatchingJob,
+    Workspace
+)
 
 
 @pytest.fixture
@@ -31,6 +35,15 @@ def with_template_matching_jobs(
     session.commit()
 
     return jobs
+
+
+@pytest.fixture
+def a_workspace(session: Session) -> Workspace:
+    ws = Workspace(name="ws-1", data_spec={"file_type": "PDF"})
+    session.add(ws)
+    session.commit()
+    session.refresh(ws)
+    return ws
 
 
 def test_list_template_matching_jobs(
@@ -61,6 +74,39 @@ def test_create_template_matching_job(
     assert [
         template["id"] for template in resp_body["document_templates"]
     ] == template_ids
+
+
+def test_create_template_matching_job_with_workspace_ok(
+    with_document_templates: list[DocumentTemplate],
+    a_workspace: Workspace,
+    client: TestClient,
+    session: Session,
+) -> None:
+    template_ids = [t.id for t in with_document_templates[:2]]
+    payload = TemplateMatchingJobIn(
+        document_template_ids=template_ids,
+        workspace_id=a_workspace.id,
+    ).model_dump(mode="json")
+
+    resp = client.post("/api/template-matching-job/", json=payload)
+    assert resp.status_code == 201, resp.text
+
+    body = resp.json()
+    assert body["workspace_id"] == a_workspace.id
+    assert [t["id"] for t in body["document_templates"]] == template_ids
+
+
+def test_create_template_matching_job_with_workspace_invalid(
+    with_document_templates: list[DocumentTemplate],
+    client: TestClient,
+) -> None:
+    template_ids = [t.id for t in with_document_templates[:1]]
+    payload = {
+        "document_template_ids": template_ids,
+        "workspace_id": 999_999,  # non-existent
+    }
+    resp = client.post("/api/template-matching-job/", json=payload)
+    assert resp.status_code == 400
 
 
 def test_get_template_matching_job(

@@ -1,12 +1,29 @@
 from datetime import datetime
 
-from sqlalchemy import Integer, String, DateTime, ForeignKey, func
+from sqlalchemy import Integer, String, DateTime, ForeignKey, func, JSON
 from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy.orm import relationship, DeclarativeBase, Mapped, mapped_column
+
+from typing import Any
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class Workspace(Base):
+    __tablename__ = "workspaces"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+
+    data_spec: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+    template_matching_jobs: Mapped[list["TemplateMatchingJob"]] = relationship(
+        "TemplateMatchingJob",
+        back_populates="workspace",
+        passive_deletes=True,
+    )
 
 
 class DocumentTemplate(Base):
@@ -50,6 +67,17 @@ class TemplateMatchingJob(Base):
     )
     job_state: Mapped[str | None] = mapped_column(String, nullable=True)
     job_id: Mapped[str | None] = mapped_column(String, nullable=True)
+
+    # NEW: FK to workspaces; allow NULL so jobs can exist without a workspace if desired
+    workspace_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("workspaces.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    workspace: Mapped["Workspace | None"] = relationship(
+        "Workspace",
+        back_populates="template_matching_jobs",
+    )
 
     template_matching_job_templates: Mapped[list["TemplateMatchingJobTemplate"]] = (
         relationship(

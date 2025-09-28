@@ -15,6 +15,7 @@ class JobState(StrEnum):
 
 
 class TemplateMatchingJobIn(BaseModel):
+    workspace_id: int | None = None
     document_template_ids: list[int]
 
 
@@ -25,6 +26,7 @@ class TemplateMatchingJobOut(BaseModel):
     created_at: datetime
     job_state: JobState | None
     job_id: str | None
+    workspace_id: int | None = None
 
     document_templates: list[DocumentTemplateOut]
 

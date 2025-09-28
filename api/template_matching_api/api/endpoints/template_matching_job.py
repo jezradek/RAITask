@@ -4,6 +4,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
+from typing import Any
 
 from template_matching_api.api.dependencies import get_session
 from template_matching_api.api_models.template_matching_job import (
@@ -12,8 +13,11 @@ from template_matching_api.api_models.template_matching_job import (
     JobState,
     TemplateMatchingJobResults,
 )
-from template_matching_api.db_model import TemplateMatchingJob
-from template_matching_api.jobs.template_matching_job import mock_job_results
+from template_matching_api.api_models.data_specification import DataSpecification
+from template_matching_api.db_model import TemplateMatchingJob, Workspace
+from template_matching_api.jobs.template_matching_job import (
+    mock_job_results_with_data_spec
+)
 
 router = APIRouter()
 
@@ -44,6 +48,16 @@ def create_template_matching_job(
     template_matching_job_in: TemplateMatchingJobIn,
     session: Session = Depends(get_session),
 ) -> TemplateMatchingJobOut:
+    # validate workspace_id if provided
+    if template_matching_job_in.workspace_id is not None:
+        exists = session.scalar(
+            select(Workspace.id).where(
+                Workspace.id == template_matching_job_in.workspace_id
+            )
+        )
+        if not exists:
+            raise HTTPException(status_code=400, detail="workspace_id does not exist")
+
     job = TemplateMatchingJob(**template_matching_job_in.model_dump())
     session.add(job)
     session.flush()
@@ -72,14 +86,20 @@ def get_template_matching_job_results(
     template_matching_job_id: int, session: Session = Depends(get_session)
 ) -> TemplateMatchingJobResults:
     job = session.scalar(
-        select(TemplateMatchingJob).where(
-            TemplateMatchingJob.id == template_matching_job_id
-        )
+        select(TemplateMatchingJob)
+        .options(joinedload(TemplateMatchingJob.workspace))
+        .where(TemplateMatchingJob.id == template_matching_job_id)
     )
     if job is None or job.job_state != JobState.SUCCEEDED:
         raise HTTPException(status_code=404)
 
-    return mock_job_results(job)
+    # validate the workspace's data_spec (JSON -> typed fields)
+    spec_dict: dict[str, Any] = {}
+    if job.workspace and job.workspace.data_spec:
+        spec = DataSpecification.model_validate(job.workspace.data_spec)
+        spec_dict = spec.model_dump(exclude_none=True)
+
+    return mock_job_results_with_data_spec(job, spec_dict)
 
 
 @router.post(
